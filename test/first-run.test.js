@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
+import { createServer } from 'node:http';
 
 import { prepareProject, projectPorts, buildEnvironment, startProject } from '../src/first-run.js';
 
@@ -83,7 +84,7 @@ test('the browser opens only after the actual project API and frontend respond',
   });
   assert.deepEqual(calls.slice(0, 3), [
     ['npm', ['run', 'dev:local'], '/tmp/fresh-app', '3000'],
-    ['http://localhost:3000/health', { service: 'fresh-app-backend' }],
+    ['http://localhost:3000/api/health', { project: 'fresh-app-backend' }],
     ['http://localhost:3001', undefined],
   ]);
   assert.match(calls[3], /Tetra is klaar/);
@@ -103,4 +104,40 @@ test('early dev server exit never reports a ready app', async () => {
     write: () => assert.fail('must not report ready'),
     open: () => assert.fail('must not open a browser'),
   }), /stopte tijdens de start/);
+});
+
+
+test('uses the health payload and route from a real Tetra backend', async (t) => {
+  const endpoints = [];
+  async function server(handler) {
+    const listener = createServer(handler);
+    await new Promise((resolve) => listener.listen(0, resolve));
+    t.after(() => {
+      listener.closeAllConnections();
+      listener.close();
+    });
+    return String(listener.address().port);
+  }
+
+  const backend = await server((request, response) => {
+    endpoints.push(request.url);
+    if (request.url !== '/api/health') {
+      response.writeHead(404).end();
+      return;
+    }
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify({ status: 'ok', project: 'fresh-app-backend' }));
+  });
+  const frontend = await server((_request, response) => response.end('<html>Hello Tetra</html>'));
+  const child = new EventEmitter();
+  await startProject('/tmp/fresh-app', {
+    timeout: 1_500,
+    environment: { PORT: backend, FRONTEND_PORT: frontend },
+    projectName: 'fresh-app',
+    selectPort: async (port) => port,
+    run: () => child,
+    write: () => {},
+    open() { child.emit('exit', 0, null); },
+  });
+  assert.deepEqual(endpoints, ['/api/health']);
 });

@@ -137,13 +137,13 @@ async function availablePort(preferred, excluded = []) {
   return port;
 }
 
-async function probe(url, { service } = {}) {
+export async function probe(url, { project } = {}) {
   try {
     const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(2_000) });
-    if (service) {
+    if (project) {
       if (!response.ok) return false;
       const body = await response.json();
-      return body.ok === true && body.service === service;
+      return body.status === 'ok' && body.project === project;
     }
     await response.body?.cancel();
     return response.ok || (response.status >= 300 && response.status < 400);
@@ -152,12 +152,12 @@ async function probe(url, { service } = {}) {
   }
 }
 
-async function waitForApp({ backendUrl, frontendUrl, service, timeout, signal, check }) {
+async function waitForApp({ backendUrl, frontendUrl, project, timeout, signal, check }) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     signal.throwIfAborted();
     const [backend, frontend] = await Promise.all([
-      check(backendUrl, { service }),
+      check(backendUrl, { project }),
       check(frontendUrl),
     ]);
     if (backend && frontend) return;
@@ -180,7 +180,7 @@ export async function startProject(root, {
   const backend = await selectPort(requested.backend);
   const frontend = await selectPort(requested.frontend, [backend]);
   const frontendUrl = `http://localhost:${frontend}`;
-  const backendUrl = `http://localhost:${backend}/health`;
+  const backendUrl = `http://localhost:${backend}/api/health`;
   const child = run('npm', ['run', 'dev:local'], {
     cwd: root,
     env: { ...buildEnvironment(environment), PORT: backend, FRONTEND_PORT: frontend },
@@ -212,7 +212,7 @@ export async function startProject(root, {
   const controller = new AbortController();
   try {
     const ready = await Promise.race([
-      waitForApp({ backendUrl, frontendUrl, service: `${projectName}-backend`, timeout, signal: controller.signal, check })
+      waitForApp({ backendUrl, frontendUrl, project: `${projectName}-backend`, timeout, signal: controller.signal, check })
         .then(() => true),
       outcome.then(() => false),
     ]);
