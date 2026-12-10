@@ -18,7 +18,11 @@ mkdir -p "$output"
 mkdir "$bundle"
 mkdir -p "$bundle/runtime/bin" "$bundle/runtime/lib" "$bundle/installer"
 node_binary="$(node -p 'process.execPath')"
-npm_directory="$(node -p 'require("node:path").resolve(require("node:fs").realpathSync(process.argv[1]), "../..")' "$(command -v npm)")"
+npm_directory="$(npm root --global)/npm"
+[[ -f "$npm_directory/bin/npm-cli.js" ]] || {
+  printf 'Kan de npm-installatie bij deze Node-runtime niet vinden.\n' >&2
+  exit 1
+}
 
 cp "$node_binary" "$bundle/runtime/bin/node"
 cp "$(dirname "$node_binary")/../LICENSE" "$bundle/runtime/LICENSE.node"

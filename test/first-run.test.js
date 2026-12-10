@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { prepareProject, projectPorts, buildEnvironment, startProject } from '../src/first-run.js';
+import { prepareProject, projectPorts, buildEnvironment, installProjectDependencies, startProject } from '../src/first-run.js';
 
 test('prepares the project using its checked-in commands and AI context', async () => {
   const calls = [];
@@ -50,6 +53,7 @@ test('development environment omits inherited cloud and installer secrets', () =
     SUPABASE_ACCESS_TOKEN: 'value',
     NPM_TOKEN: 'value',
     TETRA_DATABASE_PROFILE: 'external',
+    npm_config_loglevel: 'silent',
   }), { PATH: '/bin', NODE_ENV: 'development' });
 });
 
@@ -140,4 +144,26 @@ test('uses the health payload and route from a real Tetra backend', async (t) =>
     open() { child.emit('exit', 0, null); },
   });
   assert.deepEqual(endpoints, ['/api/health']);
+});
+
+
+test('resume installs with explicit user config and clean npm settings', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'tetra-resume-env-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  await writeFile(join(root, 'package-lock.json'), '{}');
+  const userConfig = join(tmpdir(), 'tetra-explicit-userconfig');
+  let child;
+  await installProjectDependencies(root, userConfig, {
+    environment: {
+      PATH: '/bin',
+      npm_config_registry: 'https://registry.example.invalid/',
+      Npm_Config_UserConfig: 'inherited',
+    },
+    write: () => {},
+    run: async (program, args, options) => { child = { program, args, options }; },
+  });
+
+  assert.equal(child.program, 'npm');
+  assert.deepEqual(child.args, ['ci', '--include=dev', '--include=optional']);
+  assert.deepEqual(child.options.env, { PATH: '/bin', NODE_ENV: 'development', NPM_CONFIG_USERCONFIG: userConfig });
 });

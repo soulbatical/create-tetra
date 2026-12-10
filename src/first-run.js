@@ -4,6 +4,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { npmEnvironment } from './scaffold.js';
 
 const exec = promisify(execFile);
 
@@ -13,7 +14,7 @@ export function buildEnvironment(source) {
   const values = Object.entries(source).filter(([name]) =>
     !/^(?:PORT$|FRONTEND_PORT$|(?:NEXT_PUBLIC_)?SUPABASE_|TETRA_|NPM_TOKEN$|NODE_AUTH_TOKEN$|DOPPLER_|DATABASE_URL$)/i.test(name),
   );
-  return { ...Object.fromEntries(values), NODE_ENV: 'development' };
+  return npmEnvironment(Object.fromEntries(values), { NODE_ENV: 'development' });
 }
 
 export function projectPorts(environment) {
@@ -95,7 +96,11 @@ export async function preflightLocal({ run = exec, environment = process.env } =
     'Start Docker of installeer Docker voor je platform. Gebruik --prepare-only als je de app hier alleen wilt voorbereiden.');
 }
 
-export async function installProjectDependencies(root, userConfig, { run = exec, environment = process.env } = {}) {
+export async function installProjectDependencies(root, userConfig, {
+  run = exec,
+  environment = process.env,
+  write = (value) => process.stdout.write(value),
+} = {}) {
   const existingLock = await access(join(root, 'package-lock.json')).then(
     () => true,
     (error) => { if (error.code === 'ENOENT') return false; throw error; },
@@ -104,6 +109,7 @@ export async function installProjectDependencies(root, userConfig, { run = exec,
     ...buildEnvironment(environment),
     NPM_CONFIG_USERCONFIG: userConfig,
   };
+  write('Dependencies installeren, dit duurt even...\n');
   await runStep(
     run, 'npm', [existingLock ? 'ci' : 'install', '--include=dev', '--include=optional'],
     { cwd: root, env, timeout: 15 * 60_000, maxBuffer: 8 * 1024 * 1024 },

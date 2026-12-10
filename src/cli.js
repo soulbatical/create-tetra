@@ -225,7 +225,7 @@ export async function runCreateTetra({
     const manifest = await loadProject(projectPath);
     if (!prepareOnly) await preflight();
     write('Tetra-installatie hervatten...\n');
-    await installDependencies(projectPath, resolveUserConfigPath({ cwd }));
+    await installDependencies(projectPath, resolveUserConfigPath({ cwd }), { write });
     const result = { projectPath, projectName: manifest.name, installed: true };
     await finish(result, manifest);
     return { kind: 'installed', project: result };

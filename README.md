@@ -28,7 +28,8 @@ je eigen, intrekbare toegang.
 Open de [laatste release](https://github.com/soulbatical/create-tetra/releases/latest)
 en pak het installatiepakket voor jouw Linux- of Mac-model uit. Open
 \`Install Tetra.command\` op de Mac of voer het bestand in Bash uit op Linux.
-Het pakket bevat Node en npm. Voor een draaiende lokale app heb je Docker nodig.
+Het pakket bevat Node en npm. De Linux x64-download is circa 46 MB. Voor een
+draaiende lokale app heb je Docker nodig.
 
 ## Verder werken
 
