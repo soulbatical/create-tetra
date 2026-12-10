@@ -501,7 +501,7 @@ export async function installProject({
     // a chatty install fail after it actually succeeded.
     write('Dependencies installeren, dit duurt even...\n');
     try {
-      await exec('npm', ['install'], {
+      await exec('npm', ['install', '--include=dev', '--include=optional'], {
         cwd: projectPath,
         env: npmEnvironment(inherited, { NPM_CONFIG_USERCONFIG: userConfig.path }),
         maxBuffer: 64 * 1024 * 1024,

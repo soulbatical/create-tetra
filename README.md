@@ -23,6 +23,32 @@ Doppler.
 De organisatiebrede tokens van Soulbatical komen hier nooit aan te pas. Je krijgt
 je eigen, intrekbare toegang.
 
+## Downloaden
+
+Open de [laatste release](https://github.com/soulbatical/create-tetra/releases/latest)
+en pak het installatiepakket voor jouw Linux- of Mac-model uit. Open
+\`Install Tetra.command\` op de Mac of voer het bestand in Bash uit op Linux.
+Het pakket bevat Node en npm. Voor een draaiende lokale app heb je Docker nodig.
+
+## Verder werken
+
+De installer vraagt één browsergoedkeuring, zet de app en de AI-instructies
+klaar, start de lokale ontwikkelomgeving en opent de app zodra die reageert.
+Voor lokaal draaien moet Docker beschikbaar zijn. Node 24, npm en Bash zijn
+nodig voor deze terminalingang. Op Windows voer je de lokale route uit in WSL
+met Docker-integratie.
+
+- Gebruik `npx create-tetra mijn-app --prepare-only` als de omgeving alleen
+  code en tests moet kunnen draaien. Deze route heeft geen Docker nodig.
+- Ga bij een afgebroken installatie naar je aangemaakte projectmap en draai
+  `npx create-tetra --resume .`. De installer gebruikt de bestaande registrytoegang
+  en lokale database opnieuw.
+- Gebruik `--no-browser` om links in de terminal te houden.
+- Open Claude Code of een andere AI-assistent in de projectmap. De repo bevat
+  `CLAUDE.md`, `AGENTS.md` en de Tetra-documentatie voor deze versie. Beschrijf
+  welke app je wilt bouwen. Voeg bestaande Tetra-modules en eigen code toe
+  naarmate jouw app die nodig heeft.
+
 ## Wat er waar terechtkomt
 
 npm leest configuratie uit je project en credentials uit je gebruikersaccount, en
@@ -64,8 +90,8 @@ create-tetra volgt die scheiding:
   variabele doet uit zichzelf niets: `ci/npmrc` is het bestand dat hem uitgeeft.
   Dit bestand hoort niet in git; create-tetra zet het voor je in `.gitignore`.
 
-create-tetra draait de eerste `npm install` zelf, zodat je project bewezen
-installeerbaar is voordat je iets te horen krijgt.
+create-tetra draait de eerste `npm install` zelf en genereert de app voordat het
+de installatie als klaar meldt.
 
 ## Veiligheidsgrenzen
 
