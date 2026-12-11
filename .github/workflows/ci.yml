@@ -25,3 +25,14 @@ jobs:
           node-version: 24
       - run: npm test
       - run: npm pack --dry-run
+
+      - name: Build and verify the Linux installer
+        run: |
+          bash -n 'scripts/Install Tetra.command'
+          bash -n scripts/package-installer.sh
+          bundle="$RUNNER_TEMP/tetra-installer"
+          bash scripts/package-installer.sh "$bundle"
+          mkdir "$bundle/unpacked"
+          tar -xzf "$bundle/Install-Tetra-linux-x64.tar.gz" -C "$bundle/unpacked"
+          version="$(node -p 'require("./package.json").version')"
+          test "$(env PATH=/usr/bin:/bin bash "$bundle/unpacked/Install-Tetra-linux-x64/Install Tetra.command" --version)" = "$version"

@@ -12,6 +12,22 @@ export function openBrowser(url, {
   if (parsed.protocol !== 'https:' || parsed.origin !== origin) {
     throw new Error('Refusing to open an untrusted browser URL.');
   }
+  launchBrowser(parsed, { platform, spawnImpl, write });
+}
+
+export function openLocalApp(url, {
+  platform = process.platform,
+  spawnImpl = spawn,
+  write = (text) => process.stdout.write(text),
+} = {}) {
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'http:' || parsed.hostname !== 'localhost' || parsed.username || parsed.password || !parsed.port) {
+    throw new Error('Refusing to open a non-local development URL.');
+  }
+  launchBrowser(parsed, { platform, spawnImpl, write });
+}
+
+function launchBrowser(parsed, { platform, spawnImpl, write }) {
   // Not `cmd /c start`: cmd.exe re-parses its own command line, where `&` is a
   // command separator, and Node does not escape that when cmd is the explicit
   // target. A URL is attacker-influenced input here, so use a handler that

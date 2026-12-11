@@ -168,7 +168,7 @@ const userConfigNotice = ({ value, reason }, path) =>
 // than the config file we point it at. Passing them through would let that
 // directory choose the registry and the credential file for both installs, so
 // the whole family goes and only what we set explicitly remains.
-function npmEnvironment(base, overrides) {
+export function npmEnvironment(base, overrides) {
   const environment = { ...base };
   for (const key of Object.keys(environment)) {
     if (/^npm_config_/i.test(key)) delete environment[key];
@@ -501,7 +501,7 @@ export async function installProject({
     // a chatty install fail after it actually succeeded.
     write('Dependencies installeren, dit duurt even...\n');
     try {
-      await exec('npm', ['install'], {
+      await exec('npm', ['install', '--include=dev', '--include=optional'], {
         cwd: projectPath,
         env: npmEnvironment(inherited, { NPM_CONFIG_USERCONFIG: userConfig.path }),
         maxBuffer: 64 * 1024 * 1024,

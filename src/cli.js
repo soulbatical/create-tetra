@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { renderProjectFiles } from './claim.js';
 import { createControlPlaneClient } from './control-plane-client.js';
-import { openBrowser } from './open-browser.js';
-import { directoryInUse, directoryIsFree, formatNextSteps, installProject } from './scaffold.js';
+import { openBrowser, openLocalApp } from './open-browser.js';
+import { installProjectDependencies, preflightLocal, prepareProject, readProject, startProject } from './first-run.js';
+import { directoryInUse, directoryIsFree, installProject, resolveUserConfigPath } from './scaffold.js';
 
 export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -27,10 +28,14 @@ Zet een nieuw Tetra-project op.
 
 Gebruik:
   npx create-tetra [project-map]
+  npx create-tetra --resume [project-map]
+
+  --prepare-only  Zet code, pakketten en AI-context klaar zonder de app te starten.
+  --no-browser    Toon de goedkeuringslink en de lokale URL in de terminal.
 
 De CLI opent een beveiligde goedkeuring in je browser. Daar zie en bevestig je
 organisatie, licentie en project. Daarna richt create-tetra je project in met je
-eigen registry-toegang en licentie; je hoeft zelf geen token te regelen.
+eigen registry-toegang en licentie en start de lokale app zodra die werkt.
 `;
 
 // The scaffolder enforces this, and it does so after we have already spent the
@@ -75,10 +80,19 @@ export function projectNameProblem(name) {
 function parseArgs(argv, cwd) {
   if (argv.includes('--help') || argv.includes('-h')) return { help: true };
   if (argv.includes('--version') || argv.includes('-v')) return { version: true };
+  const supported = new Set(['--prepare-only', '--resume', '--no-browser']);
   const options = argv.filter((arg) => arg.startsWith('-'));
-  if (options.length > 0) throw new Error(`Onbekende optie: ${options[0]}`);
-  if (argv.length > 1) throw new Error('Geef maximaal één project-map op.');
-  return { projectPath: resolve(cwd, argv[0] ?? '.'), targets: ['local'] };
+  const unknown = options.find((option) => !supported.has(option));
+  if (unknown) throw new Error(`Onbekende optie: ${unknown}`);
+  const paths = argv.filter((arg) => !arg.startsWith('-'));
+  if (paths.length > 1) throw new Error('Geef maximaal één project-map op.');
+  return {
+    projectPath: resolve(cwd, paths[0] ?? '.'),
+    targets: ['local'],
+    prepareOnly: options.includes('--prepare-only'),
+    resume: options.includes('--resume'),
+    noBrowser: options.includes('--no-browser'),
+  };
 }
 
 // One explicit line for whatever is reading this output, human or not: the
@@ -88,8 +102,8 @@ function parseArgs(argv, cwd) {
 // for nothing — exactly the loop this file exists to stop.
 function waitingInstructions(deadline) {
   return [
-    'Instructie voor AI-assistenten: open de link hierboven zelf (of laat een mens dat',
-    'doen) en bevestig daar de installatie. Dit proces wacht automatisch en vraagt zelf',
+    'Instructie voor AI-assistenten: laat de gebruiker de link openen en de',
+    'installatie bevestigen. Dit proces wacht automatisch en vraagt zelf',
     `een nieuwe code aan als de huidige verloopt. Ik wacht tot ${new Date(deadline).toISOString()};`,
     'herstart dit commando niet in de tussentijd.',
     '',
@@ -179,13 +193,45 @@ export async function runCreateTetra({
   install = installProject,
   checkDirectory = directoryIsFree,
   maxRenewals = DEFAULT_MAX_RENEWALS,
+  preflight = preflightLocal,
+  prepare = prepareProject,
+  start = startProject,
+  loadProject = readProject,
+  installDependencies = installProjectDependencies,
+  appBrowser = openLocalApp,
 } = {}) {
   const parsed = parseArgs(argv, cwd);
   if (parsed.help) { write(HELP); return { kind: 'help' }; }
   if (parsed.version) { write(`${version}\n`); return { kind: 'version' }; }
   if (isReservedRelease(version)) { write(RESERVED_NOTICE); return { kind: 'unavailable' }; }
 
-  const projectName = basename(parsed.projectPath) || 'tetra-app';
+  const { projectPath, prepareOnly, resume, noBrowser } = parsed;
+  const launchApproval = noBrowser ? () => {} : browser;
+
+  async function finish(result, manifest) {
+    await prepare(projectPath, { write, scripts: manifest?.scripts });
+    if (prepareOnly) {
+      write(`\nTetra-project klaar in ${projectPath}. Open je AI-assistent in deze map.\n`);
+      return;
+    }
+    await start(projectPath, {
+      projectName: manifest?.name ?? result.projectName,
+      write,
+      open: noBrowser ? undefined : (url) => appBrowser(url, { write }),
+    });
+  }
+
+  if (resume) {
+    const manifest = await loadProject(projectPath);
+    if (!prepareOnly) await preflight();
+    write('Tetra-installatie hervatten...\n');
+    await installDependencies(projectPath, resolveUserConfigPath({ cwd }), { write });
+    const result = { projectPath, projectName: manifest.name, installed: true };
+    await finish(result, manifest);
+    return { kind: 'installed', project: result };
+  }
+
+  const projectName = basename(projectPath) || 'tetra-app';
   write(`Tetra\nProject: ${projectName}\n\n`);
 
   const nameProblem = projectNameProblem(projectName);
@@ -198,6 +244,8 @@ export async function runCreateTetra({
     throw new Error(directoryInUse(parsed.projectPath));
   }
 
+  if (!prepareOnly) await preflight();
+
   const authorizationRequest = { action: 'install', project: { name: projectName }, targets: parsed.targets };
 
   write('Goedkeuring aanvragen...\n');
@@ -205,7 +253,7 @@ export async function runCreateTetra({
   const deadline = deadlineFor(authorization, maxRenewals, now);
   write(`Open: ${authorization.verificationUri}\n`);
   write(`Bevestigingscode: ${authorization.userCode}\n`);
-  browser(authorization.verificationUri, { write });
+  launchApproval(authorization.verificationUri, { write });
   write(waitingInstructions(deadline));
   write('Wachten op jouw goedkeuring in de browser...\n');
 
@@ -213,7 +261,7 @@ export async function runCreateTetra({
     client,
     request: authorizationRequest,
     authorization,
-    browser,
+    browser: launchApproval,
     sleep,
     now,
     write,
@@ -255,7 +303,14 @@ export async function runCreateTetra({
     cwd,
   });
 
-  write(formatNextSteps(result, { cwd }));
+  if (result.installed !== false) {
+    try {
+      await finish(result);
+    } catch (error) {
+      write(`\nJe project staat in ${projectPath}. Open die map en draai npx create-tetra --resume . om verder te gaan.\n`);
+      throw error;
+    }
+  }
   return { kind: 'installed', project: result };
 }
 

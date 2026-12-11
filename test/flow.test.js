@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { runCreateTetra } from '../src/cli.js';
+import { runCreateTetra as runWithDefaults } from '../src/cli.js';
+
+const runCreateTetra = (options) => runWithDefaults({
+  preflight: async () => {},
+  prepare: async () => {},
+  start: async () => {},
+  ...options,
+});
 
 const SECRETS = ['device-secret', 'grant-secret', 'deploy-token-value'];
 
@@ -589,4 +596,70 @@ test('an unusable project name costs no approval', async () => {
   );
 
   assert.deepEqual(client.calls, [], 'the control plane must not be contacted');
+});
+
+
+test('the default flow preflights before approval and starts from the prepared project', async () => {
+  const calls = [];
+  const client = stubClient();
+  const request = client.requestAuthorization;
+  client.requestAuthorization = async (input) => {
+    calls.push('approval');
+    return request(input);
+  };
+  await runCreateTetra({
+    argv: ['my-app', '--no-browser'],
+    cwd: '/tmp',
+    client,
+    browser: () => assert.fail('browser is disabled'),
+    checkDirectory: async () => true,
+    sleep: async () => {},
+    write: () => {},
+    preflight: async () => { calls.push('preflight'); },
+    install: async ({ projectPath, projectName }) => {
+      calls.push('install');
+      return { projectPath, projectName, installed: true };
+    },
+    prepare: async (path) => { calls.push(['prepare', path]); },
+    start: async (path, { open }) => {
+      calls.push(['start', path]);
+      assert.equal(open, undefined);
+    },
+  });
+  assert.deepEqual(calls, ['preflight', 'approval', 'install', ['prepare', '/tmp/my-app'], ['start', '/tmp/my-app']]);
+});
+
+test('missing local prerequisites fail before asking the customer to approve', async () => {
+  const client = stubClient();
+  await assert.rejects(runCreateTetra({
+    argv: ['my-app'],
+    cwd: '/tmp',
+    client,
+    checkDirectory: async () => true,
+    preflight: async () => { throw new Error('Docker must be started'); },
+    write: () => {},
+  }), /Docker/);
+  assert.deepEqual(client.calls, []);
+});
+
+test('a remote user can resume preparing an existing app without a new approval', async () => {
+  const client = stubClient();
+  const operations = [];
+  const result = await runCreateTetra({
+    argv: ['--resume', '--prepare-only', '.'],
+    cwd: '/tmp/my-app',
+    client,
+    write: () => {},
+    preflight: async () => assert.fail('must not require a local Docker daemon'),
+    loadProject: async (path) => {
+      operations.push(['read', path]);
+      return { name: 'my-app', scripts: { 'manifest:compile': 'tetra manifest compile' } };
+    },
+    installDependencies: async (path) => operations.push(['install', path]),
+    prepare: async (path) => operations.push(['prepare', path]),
+    start: async () => assert.fail('must not start the app'),
+  });
+  assert.equal(result.project.installed, true);
+  assert.deepEqual(operations, [['read', '/tmp/my-app'], ['install', '/tmp/my-app'], ['prepare', '/tmp/my-app']]);
+  assert.deepEqual(client.calls, []);
 });
