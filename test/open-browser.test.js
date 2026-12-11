@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { openBrowser } from '../src/open-browser.js';
+import { openBrowser, openLocalApp } from '../src/open-browser.js';
 
 const refuse = () => { throw new Error('spawned'); };
 
@@ -96,4 +96,30 @@ test('the opener notice is printed once and needs no write channel', () => {
     openBrowser('https://tetrasaas.com/install/approve', { platform: 'linux', spawnImpl });
     fail(new Error('spawn ENOENT'));
   });
+});
+
+
+test('the development browser accepts a loopback app address with an explicit port', () => {
+  const url = 'http://localhost:3001';
+  const calls = [];
+  openLocalApp(url, {
+    platform: 'linux',
+    spawnImpl: (program, args, options) => {
+      calls.push({ program, args, shell: options.shell });
+      return { unref() {} };
+    },
+  });
+  assert.deepEqual(calls, [{ program: 'xdg-open', args: [url + '/'], shell: false }]);
+});
+
+test('the development browser rejects addresses outside its local app contract', () => {
+  for (const url of [
+    'https://localhost:3001',
+    'http://example.invalid:3001',
+    'http://localhost.example.invalid:3001',
+    'http://demo@localhost:3001',
+    'http://localhost',
+  ]) {
+    assert.throws(() => openLocalApp(url, { spawnImpl: refuse }), /non-local development URL/);
+  }
 });
