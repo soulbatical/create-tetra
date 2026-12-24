@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve as resolvePathname, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -360,6 +361,43 @@ async function writeCiConfig({
   }
 }
 
+
+// The doctor report lives in the scaffolder (packages/create-app,
+// soulbatical/tetra) and is exported as `showInstallReport`. It is read from the
+// helper install rather than declared as a dependency of this package: the
+// scaffolder is fetched from the customer's registry at run time, so that is the
+// only copy that exists, and it is the version that generated the project.
+//
+// Older scaffolder versions do not export it. That is not an error to hand to
+// the customer, but it must not read as "all fine" either: nothing was
+// measured, so say so and name the command that measures.
+export const REPORT_UNAVAILABLE = [
+  '',
+  'Het doctor-rapport kon niet worden getoond: er is niets gemeten.',
+  'Draai in je project: npx tetra doctor',
+  '',
+].join('\n');
+
+export async function loadInstallReport(toolDirectory, { load = (url) => import(url) } = {}) {
+  const entry = join(toolDirectory, 'node_modules', ...SCAFFOLDER.split('/'), 'src', 'index.js');
+  const loaded = await load(pathToFileURL(entry).href);
+  if (typeof loaded?.showInstallReport !== 'function') {
+    throw new Error(`${SCAFFOLDER} exporteert showInstallReport niet`);
+  }
+  return loaded.showInstallReport;
+}
+
+// Never throws and never changes the outcome of the install: the project is
+// already generated and installed, and the report is information about it.
+async function reportOnProject(projectPath, { write, toolDirectory, report }) {
+  try {
+    const show = typeof report === 'function' ? report : await loadInstallReport(toolDirectory);
+    await show(projectPath, { write });
+  } catch {
+    write(REPORT_UNAVAILABLE);
+  }
+}
+
 export async function installProject({
   projectPath,
   projectName,
@@ -378,6 +416,8 @@ export async function installProject({
   environment: inherited = process.env,
   resolveUserConfig: resolveConfig = resolveUserConfig,
   cwd = process.cwd(),
+  // false skips the report (--no-report); a function replaces it (tests).
+  report = true,
 }) {
   if (!(await checkDirectory(projectPath))) {
     throw new Error(directoryInUse(projectPath));
@@ -527,6 +567,12 @@ export async function installProject({
         `  cd ${projectPath} && npm install`,
         '',
       ].join('\n'));
+    }
+
+    // Only after a finished install: the doctor measures the installed project,
+    // so a report on a half-installed one would list everything as missing.
+    if (installed && report !== false) {
+      await reportOnProject(projectPath, { write, toolDirectory, report });
     }
   } finally {
     await removeDirectory(toolDirectory, { recursive: true, force: true });

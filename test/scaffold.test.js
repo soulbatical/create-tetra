@@ -5,10 +5,12 @@ import { join, sep } from 'node:path';
 import test from 'node:test';
 
 import {
+  REPORT_UNAVAILABLE,
   directoryIsFree,
   ensureEnvIsIgnored,
   formatNextSteps,
   installProject,
+  loadInstallReport,
   storeRegistryCredential,
 } from '../src/scaffold.js';
 
@@ -751,4 +753,136 @@ test('directoryIsFree', async (t) => {
     await writeFile(join(target, 'package.json'), '{}');
     assert.equal(await directoryIsFree(target), false);
   });
+});
+
+// W0-3: a one-click install shows the doctor report by itself. The report
+// belongs to the scaffolder (showInstallReport in @soulbatical/create-app);
+// this file only decides WHEN it runs and what happens when it cannot.
+test('the doctor report is shown after the project install, on the installed project', async () => {
+  const h = harness();
+  const calls = [];
+  h.options.exec = async (command, args) => { calls.push(`${command} ${args[0]}`); return { stdout: '', stderr: '' }; };
+  h.options.removeDirectory = async () => { calls.push('cleanup'); };
+  h.options.report = async (path) => { calls.push(`report ${path}`); };
+
+  await installProject(h.options);
+
+  const reportAt = calls.indexOf('report /projects/my-app');
+  assert.notEqual(reportAt, -1, 'the report must run');
+  assert.ok(reportAt > calls.lastIndexOf('npm install'), 'after the project dependency install');
+  assert.ok(reportAt < calls.indexOf('cleanup'), 'while the helper install still exists');
+});
+
+test('the report receives the output channel of the installer', async () => {
+  const h = harness();
+  const received = [];
+  h.options.write = (text) => received.push(text);
+  h.options.report = async (_path, { write }) => { write('REPORT-LINE'); };
+
+  await installProject(h.options);
+
+  assert.ok(received.includes('REPORT-LINE'));
+});
+
+test('--no-report (report: false) skips the report and prints no notice either', async () => {
+  const h = harness();
+  const received = [];
+  h.options.write = (text) => received.push(text);
+  h.options.report = false;
+
+  const outcome = await installProject(h.options);
+
+  assert.equal(outcome.installed, true);
+  assert.equal(received.join('').includes(REPORT_UNAVAILABLE), false);
+  assert.equal(received.join('').includes('doctor'), false);
+});
+
+test('a failed dependency install shows no report: nothing is installed to measure', async () => {
+  const h = harness();
+  let ran = false;
+  const original = h.options.exec;
+  h.options.exec = async (command, args, options) => {
+    if (command === 'npm' && args[0] === 'install' && args.includes('--include=dev')) {
+      throw Object.assign(new Error('Command failed: npm install'), { stderr: 'npm ERR! 401' });
+    }
+    return original(command, args, options);
+  };
+  h.options.report = async () => { ran = true; };
+
+  const outcome = await installProject(h.options);
+
+  assert.equal(outcome.installed, false);
+  assert.equal(ran, false);
+});
+
+test('a credential that cannot be stored shows no report', async () => {
+  const h = harness();
+  let ran = false;
+  h.options.storeCredential = async () => { throw new Error('geen toegang'); };
+  h.options.report = async () => { ran = true; };
+
+  const outcome = await installProject(h.options);
+
+  assert.equal(outcome.installed, false);
+  assert.equal(ran, false);
+});
+
+test('a report that throws never fails the install and says nothing was measured', async () => {
+  const h = harness();
+  const received = [];
+  h.options.write = (text) => received.push(text);
+  h.options.report = async () => { throw new Error('boom: stack frames and secrets must not leak'); };
+
+  const outcome = await installProject(h.options);
+
+  assert.equal(outcome.installed, true);
+  const output = received.join('');
+  assert.ok(output.includes(REPORT_UNAVAILABLE));
+  assert.match(output, /npx tetra doctor/);
+  assert.equal(output.includes('boom'), false, 'the raw error is not for the customer');
+  assert.equal(/^\s+at /m.test(output), false, 'no stack frames');
+});
+
+test('the report is read from the scaffolder in the helper install', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'create-tetra-report-'));
+  try {
+    const pkg = join(dir, 'node_modules', '@soulbatical', 'create-app');
+    await mkdir(join(pkg, 'src'), { recursive: true });
+    await writeFile(join(pkg, 'package.json'), '{"name":"@soulbatical/create-app","type":"module"}');
+    await writeFile(
+      join(pkg, 'src', 'index.js'),
+      "export async function showInstallReport(target, { write }) { write(`REPORT FOR ${target}\\n`); }\n",
+    );
+    const show = await loadInstallReport(dir);
+    let out = '';
+    await show('/projects/my-app', { write: (text) => { out += text; } });
+    assert.equal(out, 'REPORT FOR /projects/my-app\n');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a scaffolder without showInstallReport is reported as unmeasured, not as a passing report', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'create-tetra-report-'));
+  try {
+    const pkg = join(dir, 'node_modules', '@soulbatical', 'create-app');
+    await mkdir(join(pkg, 'src'), { recursive: true });
+    await writeFile(join(pkg, 'package.json'), '{"name":"@soulbatical/create-app","type":"module"}');
+    await writeFile(join(pkg, 'src', 'index.js'), 'export const other = 1;\n');
+    await assert.rejects(loadInstallReport(dir), /showInstallReport/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('without a scaffolder on disk the default path degrades to the unmeasured notice', async () => {
+  const h = harness();
+  const received = [];
+  h.options.write = (text) => received.push(text);
+  // no `report` override: the real loader runs against /tmp/tool, which holds nothing.
+
+  const outcome = await installProject(h.options);
+
+  assert.equal(outcome.installed, true);
+  assert.ok(received.join('').includes(REPORT_UNAVAILABLE));
 });

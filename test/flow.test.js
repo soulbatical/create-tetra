@@ -663,3 +663,27 @@ test('a remote user can resume preparing an existing app without a new approval'
   assert.deepEqual(operations, [['read', '/tmp/my-app'], ['install', '/tmp/my-app'], ['prepare', '/tmp/my-app']]);
   assert.deepEqual(client.calls, []);
 });
+
+// W0-3: the installer passes the customer's choice on to the install step.
+for (const [argv, expected] of [[['my-app'], true], [['my-app', '--no-report'], false]]) {
+  test(`${argv.join(' ')}: the install step gets report=${expected}`, async () => {
+    let received;
+    await runCreateTetra({
+      argv,
+      cwd: '/tmp',
+      client: stubClient(),
+      browser: () => {},
+      checkDirectory: async () => true,
+      sleep: async () => {},
+      write: () => {},
+      preflight: async () => {},
+      install: async (options) => {
+        received = options.report;
+        return { projectPath: options.projectPath, projectName: options.projectName, installed: true };
+      },
+      prepare: async () => {},
+      start: async () => {},
+    });
+    assert.equal(received, expected);
+  });
+}
