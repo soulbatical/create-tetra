@@ -45,6 +45,11 @@ met Docker-integratie.
   `npx create-tetra --resume .`. De installer gebruikt de bestaande registrytoegang
   en lokale database opnieuw.
 - Gebruik `--no-browser` om links in de terminal te houden.
+- Na de installatie toont create-tetra zelf het doctor-rapport van je project
+  (geslaagd, ontbrekend, onbekend, elk met de vervolgstap). Het rapport draait
+  lokaal, heeft geen Ralph-account nodig en stuurt niets weg. Kan het niet worden
+  getoond, dan staat er dat er niets is gemeten en draai je `npx tetra doctor`
+  zelf. `--no-report` slaat het over.
 - Open Claude Code of een andere AI-assistent in de projectmap. De repo bevat
   `CLAUDE.md`, `AGENTS.md` en de Tetra-documentatie voor deze versie. Beschrijf
   welke app je wilt bouwen. Voeg bestaande Tetra-modules en eigen code toe

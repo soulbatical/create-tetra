@@ -32,6 +32,7 @@ Gebruik:
 
   --prepare-only  Zet code, pakketten en AI-context klaar zonder de app te starten.
   --no-browser    Toon de goedkeuringslink en de lokale URL in de terminal.
+  --no-report     Sla het doctor-rapport na de installatie over.
 
 De CLI opent een beveiligde goedkeuring in je browser. Daar zie en bevestig je
 organisatie, licentie en project. Daarna richt create-tetra je project in met je
@@ -80,7 +81,7 @@ export function projectNameProblem(name) {
 function parseArgs(argv, cwd) {
   if (argv.includes('--help') || argv.includes('-h')) return { help: true };
   if (argv.includes('--version') || argv.includes('-v')) return { version: true };
-  const supported = new Set(['--prepare-only', '--resume', '--no-browser']);
+  const supported = new Set(['--prepare-only', '--resume', '--no-browser', '--no-report']);
   const options = argv.filter((arg) => arg.startsWith('-'));
   const unknown = options.find((option) => !supported.has(option));
   if (unknown) throw new Error(`Onbekende optie: ${unknown}`);
@@ -92,6 +93,7 @@ function parseArgs(argv, cwd) {
     prepareOnly: options.includes('--prepare-only'),
     resume: options.includes('--resume'),
     noBrowser: options.includes('--no-browser'),
+    noReport: options.includes('--no-report'),
   };
 }
 
@@ -301,6 +303,7 @@ export async function runCreateTetra({
     write,
     checkDirectory,
     cwd,
+    report: !parsed.noReport,
   });
 
   if (result.installed !== false) {
